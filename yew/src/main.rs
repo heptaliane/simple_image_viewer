@@ -1,5 +1,4 @@
 mod app;
-mod config;
 mod keyboard;
 mod tauri;
 

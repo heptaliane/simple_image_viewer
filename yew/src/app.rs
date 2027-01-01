@@ -1,47 +1,50 @@
+use shared::config::ViewerConfig;
 use shared::event;
 use shared::payload::FilePayload;
-use wasm_bindgen::JsValue;
 use yew::prelude::*;
 
-use crate::config::ConfigHandler;
 use crate::keyboard::KeyboardEventHandler;
 use crate::tauri::{convert_file_src, emit_without_args, listen};
 
 #[function_component]
 pub fn App() -> Html {
-    let path = use_state(|| JsValue::from_str(""));
+    let path = use_state_eq(String::new);
 
-    {
-        use_effect_with((), move |_| {
-            emit_without_args(event::TauriEvent::RequestFile.as_ref());
-        });
-    }
     {
         let path = path.clone();
         use_effect_with((), move |_| {
-            listen(
+            let file_listener = listen(
                 event::TauriEvent::ReceiveFile.as_ref(),
-                move |p: FilePayload| {
-                    path.set(convert_file_src(&p.path, None));
+                move |payload: FilePayload| {
+                    path.set(
+                        convert_file_src(&payload.path, None)
+                            .as_string()
+                            .unwrap_or_default(),
+                    );
                 },
+                || emit_without_args(event::TauriEvent::RequestFile.as_ref()),
             );
+
+            move || drop(file_listener)
         });
     }
     {
         use_effect_with((), move |_| {
             let ke_handler = KeyboardEventHandler::new();
-            ke_handler.listen();
+            let keyboard_listener = ke_handler.listen();
 
-            let mut cfg_handler = ConfigHandler::new();
-            cfg_handler.add_listener(Box::new(move |config| ke_handler.load_config(config)));
-            cfg_handler.listen();
-            cfg_handler.sync();
+            let config_listener = listen(
+                event::TauriEvent::ReceiveConfig.as_ref(),
+                move |config: ViewerConfig| ke_handler.load_config(&config),
+                || emit_without_args(event::TauriEvent::RequestConfig.as_ref()),
+            );
+
+            move || {
+                drop(config_listener);
+                drop(keyboard_listener);
+            }
         });
     }
 
-    html! {
-        <img
-            src={path.as_string()}
-        />
-    }
+    html! { <img src={(*path).clone()} alt="" /> }
 }
