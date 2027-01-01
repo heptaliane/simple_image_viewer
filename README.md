@@ -27,16 +27,16 @@ cargo install tauri-cli --version '^2'
 
 ## Run in development
 
-Pass an image file or directory as the required first application argument:
+Pass an image file or directory as the required first application argument. The second `--` separates Cargo runner arguments from application arguments:
 
 ```sh
-cargo tauri dev -- /path/to/image-or-directory
+cargo tauri dev -- -- /path/to/image-or-directory
 ```
 
 To use a custom configuration file, pass `-c`:
 
 ```sh
-cargo tauri dev -- /path/to/image-or-directory -c /path/to/viewer-config.json
+cargo tauri dev -- -- /path/to/image-or-directory -c /path/to/viewer-config.json
 ```
 
 The default configuration path is `config.json` in the application's current working directory. If the file does not exist, the application creates it with the default key bindings.
