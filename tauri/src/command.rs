@@ -9,21 +9,18 @@ use crate::config::ConfigManager;
 use crate::path::PathRepository;
 
 fn send_file(app: &AppHandle, path: PathBuf) -> Result<(), String> {
-    match app.emit(
+    app.emit(
         TauriEvent::ReceiveFile.as_ref(),
         FilePayload {
             path: path.to_string_lossy().into_owned(),
         },
-    ) {
-        Err(e) => Err(e.to_string()),
-        _ => Ok(()),
-    }
+    )
+    .map_err(|error| error.to_string())
 }
+
 fn send_config(app: &AppHandle, config: &ViewerConfig) -> Result<(), String> {
-    match app.emit(TauriEvent::ReceiveConfig.as_ref(), config) {
-        Err(e) => Err(e.to_string()),
-        _ => Ok(()),
-    }
+    app.emit(TauriEvent::ReceiveConfig.as_ref(), config)
+        .map_err(|error| error.to_string())
 }
 
 fn handle_update_path_result(
@@ -32,33 +29,35 @@ fn handle_update_path_result(
     event: TauriEvent,
     result: Result<(), String>,
 ) {
-    match result {
-        Err(e) => println!("[ERROR] Event '{:?}' failed: {:?}", event.as_ref(), e),
-        _ => match repo.file() {
-            Ok(path) => match send_file(app, path) {
-                Err(e) => println!("[ERROR] Event '{:?}' failed: {:?}", event.as_ref(), e),
-                _ => (),
-            },
-            Err(e) => println!("[ERROR] Event '{:?}' failed: {:?}", event.as_ref(), e),
-        },
+    if let Err(error) = result {
+        log_event_error(&event, error);
+        return;
+    }
+
+    if let Err(error) = repo.file().and_then(|path| send_file(app, path)) {
+        log_event_error(&event, error);
     }
 }
+
 fn handle_update_config_result(
     app: &AppHandle,
     cm: &ConfigManager,
     event: TauriEvent,
     result: Result<(), String>,
 ) {
-    match result {
-        Err(e) => println!("[ERROR] Event '{:?}' failed: {:?}", event.as_ref(), e),
-        _ => match cm.get_config() {
-            Ok(config) => match send_config(app, &config) {
-                Err(e) => println!("[ERROR] Event '{:?}' failed: {:?}", event.as_ref(), e),
-                _ => (),
-            },
-            Err(e) => println!("[ERROR] Event '{:?}' failed: {:?}", event.as_ref(), e),
-        },
+    if let Err(error) = result {
+        log_event_error(&event, error);
+        return;
     }
+
+    let result = cm.get_config().and_then(|config| send_config(app, &config));
+    if let Err(error) = result {
+        log_event_error(&event, error);
+    }
+}
+
+fn log_event_error(event: &TauriEvent, error: String) {
+    println!("[ERROR] Event '{}' failed: {}", event.as_ref(), error);
 }
 
 pub fn request_file(app: &AppHandle) {

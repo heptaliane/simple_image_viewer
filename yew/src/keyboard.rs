@@ -1,11 +1,13 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use gloo::events::EventListener;
 use gloo::utils::document;
 use shared::config::ViewerConfig;
 use shared::event;
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
 use wasm_bindgen::JsCast;
-use web_sys;
+use web_sys::KeyboardEvent as DomKeyboardEvent;
 
 use crate::tauri::emit_without_args;
 
@@ -27,7 +29,7 @@ fn prev_directory() {
 
 fn handle_keyboard_event(
     keymap: &HashMap<String, event::KeyboardEvent>,
-    event: &web_sys::KeyboardEvent,
+    event: &DomKeyboardEvent,
 ) {
     match keymap.get(&event.code()) {
         Some(event::KeyboardEvent::NextImage) => next_image(),
@@ -39,40 +41,35 @@ fn handle_keyboard_event(
 }
 
 pub struct KeyboardEventHandler {
-    keymap: Arc<Mutex<HashMap<String, event::KeyboardEvent>>>,
+    keymap: Rc<RefCell<HashMap<String, event::KeyboardEvent>>>,
 }
 
 impl KeyboardEventHandler {
     pub fn new() -> Self {
         Self {
-            keymap: Arc::new(Mutex::new(HashMap::new())),
+            keymap: Rc::new(RefCell::new(HashMap::new())),
         }
     }
 
     pub fn load_config(&self, config: &ViewerConfig) {
-        match self.keymap.lock() {
-            Ok(mut keymap) => {
-                let new_keymap: HashMap<String, event::KeyboardEvent> = config
-                    .keymap
-                    .clone()
-                    .into_iter()
-                    .flat_map(|(k, vs)| vs.into_iter().map(move |v| (v, k.clone())))
-                    .collect();
-                *keymap = new_keymap;
-            }
-            Err(e) => log::error!("Failed to update keymap: {:?}", e),
-        }
+        let new_keymap = config
+            .keymap
+            .iter()
+            .flat_map(|(event, keys)| {
+                keys.iter()
+                    .map(move |key| (key.clone(), (*event).clone()))
+            })
+            .collect();
+        *self.keymap.borrow_mut() = new_keymap;
     }
 
-    pub fn listen(&self) {
+    pub fn listen(&self) -> EventListener {
         let keymap = self.keymap.clone();
-        let kl = EventListener::new(&document(), "keydown", move |event| {
-            let event = event.dyn_ref::<web_sys::KeyboardEvent>().unwrap();
-            match keymap.lock() {
-                Ok(keymap) => handle_keyboard_event(&keymap, event),
-                Err(e) => log::error!("Failed to access keymap: {:?}", e),
+        EventListener::new(&document(), "keydown", move |event| {
+            if let Some(event) = event.dyn_ref::<DomKeyboardEvent>() {
+                let keymap = keymap.borrow();
+                handle_keyboard_event(&keymap, event);
             }
-        });
-        kl.forget();
+        })
     }
 }
